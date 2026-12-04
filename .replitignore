@@ -4,3 +4,6 @@
 # No need to store the pnpm store twice.
 .local
 /generated-artifacts/
+/node_modules
+*.env
+
