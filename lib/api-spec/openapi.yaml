@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: LTL Holdings power plant portfolio dashboard API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: power
+    description: Power plant portfolio, telemetry summaries and operational history
+  - name: grid
+    description: Official public Sri Lanka grid curves, separate from plant telemetry
+paths:
+  /grid-curves:
+    get:
+      operationId: getGridCurves
+      tags: [grid]
+      summary: Read PUCSL generation profile and estimated costs for a Sri Lanka date range
+      parameters:
+        - name: startDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: interval
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [15min, day, month]
+      responses:
+        "200":
+          description: PUCSL generation profile and estimated-cost results, including source failures
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GridCurvesDashboard"
+        "400":
+          description: Invalid, repeated or future report date
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /plants:
+    get:
+      operationId: getPlants
+      tags: [power]
+      summary: List the monitored power plants
+      parameters:
+        - name: country
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Country"
+      responses:
+        "200":
+          description: Plant list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Plant"
+  /dashboard:
+    get:
+      operationId: getPortfolioDashboard
+      tags: [power]
+      summary: Get portfolio KPIs and chart-ready history for a selected period
+      parameters:
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - name: country
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Country"
+        - name: plantId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Portfolio dashboard and historical series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioDashboard"
+  /plant-dashboard:
+    get:
+      operationId: getPlantDashboard
+      tags: [power]
+      summary: Get a plant's live-style telemetry and selected-period history
+      parameters:
+        - name: plantId
+          in: query
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+      responses:
+        "200":
+          description: Plant-specific readings, units and history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlantDashboard"
+  /events:
+    get:
+      operationId: getPlantEvents
+      tags: [power]
+      summary: List alarms, trips, outages and maintenance events
+      parameters:
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - name: country
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Country"
+        - name: plantId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: severity
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/EventSeverity"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Event history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlantEvent"
+components:
+  parameters:
+    StartDate:
+      name: startDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+    EndDate:
+      name: endDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+  schemas:
+    GridCurveSeries:
+      type: object
+      required: [key, label, source, category, color, sortOrder]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        source: { type: string }
+        category: { type: string }
+        color: { type: string }
+        sortOrder: { type: integer }
+    GridCurvePoint:
+      type: object
+      required: [timestamp, values]
+      properties:
+        timestamp: { type: string }
+        values:
+          type: object
+          additionalProperties:
+            type: ["number", "null"]
+    GridCurveDataset:
+      type: object
+      required: [sourceUrl, status, message, checkedAt, latestReadingAt, unit, series, points]
+      properties:
+        sourceUrl: { type: string }
+        status:
+          type: string
+          enum: [available, partial, empty, unavailable]
+        message: { type: ["string", "null"] }
+        checkedAt: { type: string }
+        latestReadingAt: { type: ["string", "null"] }
+        unit: { type: string }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/GridCurveSeries" }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/GridCurvePoint" }
+    GridCurvesDashboard:
+      type: object
+      required: [startDate, endDate, interval, timezone, profile, costs]
+      properties:
+        startDate: { type: string }
+        endDate: { type: string }
+        interval:
+          type: string
+          enum: [15min, day, month]
+        timezone: { type: string }
+        profile:
+          $ref: "#/components/schemas/GridCurveDataset"
+        costs:
+          $ref: "#/components/schemas/GridCurveDataset"
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    Country:
+      type: string
+      enum: [Sri Lanka, Nepal, Bangladesh]
+    EventSeverity:
+      type: string
+      enum: [critical, warning, info]
+    DataStatus:
+      type: string
+      enum: [available, partial, empty]
+    Plant:
+      type: object
+      required: [id, name, country, technology, capacityMW, unitCount, units, timezone, monthlyTargetMWh, fuelType, fuelUnit, dataMode, status]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        country: { $ref: "#/components/schemas/Country" }
+        technology: { type: string }
+        capacityMW: { type: number }
+        unitCount: { type: integer }
+        units:
+          type: array
+          items: { type: string }
+        timezone: { type: string }
+        monthlyTargetMWh: { type: number }
+        fuelType: { type: string }
+        fuelUnit: { type: string }
+        dataMode:
+          type: string
+          enum: [simulated, gateway]
+        status:
+          type: string
+          enum: [running, standby, maintenance, offline]
+    DataPeriod:
+      type: object
+      required: [startDate, endDate, dataStartDate, dataStatus]
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        dataStartDate: { type: string, format: date }
+        dataStatus: { $ref: "#/components/schemas/DataStatus" }
+        message: { type: ["string", "null"] }
+    DashboardKpis:
+      type: object
+      required: [generationMWh, exportMWh, activePowerMW, reactivePowerMvar, plantFactorPct, auxiliaryConsumptionMWh, gridImportMWh, availabilityPct, runningUnits, totalUnits, unitOutputUnavailablePlantCount, fuelConsumptionM3Equivalent, fuelStockM3, eventCount, monthlyTargetMWh, targetAchievementPct]
+      properties:
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+        plantFactorPct: { type: number }
+        auxiliaryConsumptionMWh: { type: number }
+        gridImportMWh: { type: number }
+        availabilityPct: { type: number }
+        runningUnits: { type: integer }
+        totalUnits: { type: integer }
+        unitOutputUnavailablePlantCount: { type: integer }
+        fuelConsumptionM3Equivalent: { type: number }
+        fuelStockM3: { type: number }
+        eventCount: { type: integer }
+        monthlyTargetMWh: { type: number }
+        targetAchievementPct: { type: number }
+    CountrySummary:
+      type: object
+      required: [country, plantCount, runningPlants, generationMWh, exportMWh, activePowerMW, capacityMW, targetAchievementPct]
+      properties:
+        country: { $ref: "#/components/schemas/Country" }
+        plantCount: { type: integer }
+        runningPlants: { type: integer }
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+        activePowerMW: { type: number }
+        capacityMW: { type: number }
+        targetAchievementPct: { type: number }
+    PlantSummary:
+      type: object
+      required: [id, name, country, technology, capacityMW, fuelType, fuelUnit, activePowerMW, reactivePowerMvar, generationMWh, exportMWh, plantFactorPct, availabilityPct, runningUnits, totalUnits, unitOutputAvailable, status, lastUpdated, dataAgeMinutes, monthlyTargetMWh, targetAchievementPct, fuelConsumption, fuelStockM3]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        country: { $ref: "#/components/schemas/Country" }
+        technology: { type: string }
+        capacityMW: { type: number }
+        fuelType: { type: string }
+        fuelUnit: { type: string }
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+        plantFactorPct: { type: number }
+        availabilityPct: { type: number }
+        runningUnits: { type: ["integer", "null"] }
+        totalUnits: { type: integer }
+        unitOutputAvailable: { type: boolean }
+        status:
+          type: string
+          enum: [running, standby, maintenance, offline]
+        lastUpdated: { type: string, format: date-time }
+        dataAgeMinutes: { type: number }
+        monthlyTargetMWh: { type: number }
+        targetAchievementPct: { type: number }
+        fuelConsumption: { type: number }
+        fuelStockM3: { type: number }
+    DailyTrendPoint:
+      type: object
+      required: [date, generationMWh, exportMWh, activePowerMW, reactivePowerMvar, targetMWh, auxiliaryConsumptionMWh, auxiliaryConsumptionRatioPct, gridImportMWh, fuelConsumption, fuelStockM3, windSpeedMps, windDirectionDeg, waterLevelM, waterFlowM3s, netHeadM, dmWaterStockM3, dmWaterConsumptionM3, unitOperatingHours, unitStoppedHours, trips, outageHours, lostEnergyMWh, specificFuelConsumption, heatRateKjKwh, bearingTemperatureC, gearboxTemperatureC, exhaustTemperatureC, lubePressureBar, contractualOutageEnergyMWh]
+      properties:
+        date: { type: string, format: date }
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+        targetMWh: { type: number }
+        auxiliaryConsumptionMWh: { type: number }
+        auxiliaryConsumptionRatioPct: { type: number }
+        gridImportMWh: { type: number }
+        fuelConsumption: { type: ["number", "null"] }
+        fuelStockM3: { type: number }
+        windSpeedMps: { type: ["number", "null"] }
+        windDirectionDeg: { type: ["number", "null"] }
+        waterLevelM: { type: ["number", "null"] }
+        waterFlowM3s: { type: ["number", "null"] }
+        netHeadM: { type: ["number", "null"] }
+        dmWaterStockM3: { type: number }
+        dmWaterConsumptionM3: { type: number }
+        unitOperatingHours: { type: number }
+        unitStoppedHours: { type: number }
+        trips: { type: number }
+        outageHours: { type: number }
+        lostEnergyMWh: { type: number }
+        specificFuelConsumption: { type: ["number", "null"] }
+        heatRateKjKwh: { type: ["number", "null"] }
+        bearingTemperatureC: { type: ["number", "null"] }
+        gearboxTemperatureC: { type: ["number", "null"] }
+        exhaustTemperatureC: { type: ["number", "null"] }
+        lubePressureBar: { type: ["number", "null"] }
+        contractualOutageEnergyMWh: { type: number }
+    MonthlyTrendPoint:
+      type: object
+      required: [month, generationMWh, exportMWh, targetMWh, plantFactorPct]
+      properties:
+        month: { type: string }
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+        targetMWh: { type: number }
+        plantFactorPct: { type: number }
+    CumulativeTrendPoint:
+      type: object
+      required: [date, generationMWh, exportMWh]
+      properties:
+        date: { type: string, format: date }
+        generationMWh: { type: number }
+        exportMWh: { type: number }
+    PowerTrendPoint:
+      type: object
+      required: [timestamp, activePowerMW, reactivePowerMvar, targetPowerMW]
+      properties:
+        timestamp: { type: string, format: date-time }
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+        targetPowerMW: { type: number }
+    UnitPowerReading:
+      type: object
+      required: [id, name, type, activePowerMW, reactivePowerMvar]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+    UnitPowerTrendPoint:
+      type: object
+      required: [timestamp, units]
+      properties:
+        timestamp: { type: string, format: date-time }
+        units:
+          type: array
+          items: { $ref: "#/components/schemas/UnitPowerReading" }
+    FinanceSummary:
+      type: object
+      required: [estimatedRevenueUsd, estimatedOperatingCostUsd, outstandingPaymentsUsd, assumptions, demoData]
+      properties:
+        estimatedRevenueUsd: { type: number }
+        estimatedOperatingCostUsd: { type: number }
+        outstandingPaymentsUsd: { type: number }
+        assumptions: { type: string }
+        demoData: { type: boolean }
+    PlantEvent:
+      type: object
+      required: [id, plantId, plantName, country, occurredAt, severity, category, message, durationHours, lostEnergyMWh, status]
+      properties:
+        id: { type: string }
+        plantId: { type: string }
+        plantName: { type: string }
+        country: { $ref: "#/components/schemas/Country" }
+        occurredAt: { type: string, format: date-time }
+        severity: { $ref: "#/components/schemas/EventSeverity" }
+        category: { type: string }
+        message: { type: string }
+        durationHours: { type: number }
+        lostEnergyMWh: { type: number }
+        status:
+          type: string
+          enum: [active, resolved, planned]
+    PortfolioDashboard:
+      type: object
+      required: [demoData, period, summary, countries, plants, dailyTrend, monthlyTrend, cumulativeTrend, recentEvents, finance]
+      properties:
+        demoData: { type: boolean }
+        period: { $ref: "#/components/schemas/DataPeriod" }
+        summary: { $ref: "#/components/schemas/DashboardKpis" }
+        countries:
+          type: array
+          items: { $ref: "#/components/schemas/CountrySummary" }
+        plants:
+          type: array
+          items: { $ref: "#/components/schemas/PlantSummary" }
+        dailyTrend:
+          type: array
+          items: { $ref: "#/components/schemas/DailyTrendPoint" }
+        monthlyTrend:
+          type: array
+          items: { $ref: "#/components/schemas/MonthlyTrendPoint" }
+        cumulativeTrend:
+          type: array
+          items: { $ref: "#/components/schemas/CumulativeTrendPoint" }
+        recentEvents:
+          type: array
+          items: { $ref: "#/components/schemas/PlantEvent" }
+        finance: { $ref: "#/components/schemas/FinanceSummary" }
+    MetricReading:
+      type: object
+      required: [key, label, value, unit, category, updatedAt, dataMode]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        value: { type: ["number", "null"] }
+        unit: { type: string }
+        category: { type: string }
+        updatedAt: { type: string, format: date-time }
+        dataMode:
+          type: string
+          enum: [simulated, gateway]
+    MetricGroup:
+      type: object
+      required: [name, metrics]
+      properties:
+        name: { type: string }
+        metrics:
+          type: array
+          items: { $ref: "#/components/schemas/MetricReading" }
+    UnitTelemetry:
+      type: object
+      required: [id, name, type, status, activePowerMW, reactivePowerMvar, generationMWh, operatingHours, stoppedHours, synchronizedHours, availabilityPct, temperatureC, vibration, lubePressureBar, windSpeedMps, windDirectionDeg, waterFlowM3s, netHeadM, faultCode]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        status:
+          type: string
+          enum: [running, standby, maintenance, offline]
+        activePowerMW: { type: number }
+        reactivePowerMvar: { type: number }
+        generationMWh: { type: number }
+        operatingHours: { type: number }
+        stoppedHours: { type: number }
+        synchronizedHours: { type: number }
+        availabilityPct: { type: number }
+        temperatureC: { type: number }
+        vibration: { type: number }
+        lubePressureBar: { type: number }
+        windSpeedMps: { type: number }
+        windDirectionDeg: { type: number }
+        waterFlowM3s: { type: number }
+        netHeadM: { type: number }
+        faultCode: { type: ["string", "null"] }
+    PlantDashboard:
+      type: object
+      required: [demoData, period, plant, current, metricGroups, units, dailyTrend, hourlyTrend, unitPowerTrend, events]
+      properties:
+        demoData: { type: boolean }
+        period: { $ref: "#/components/schemas/DataPeriod" }
+        plant: { $ref: "#/components/schemas/PlantSummary" }
+        current:
+          type: object
+          required: [auxiliaryPowerMW, auxiliaryConsumptionMWh, gridImportMWh, fuelCoverHours, fuelConsumption, fuelStockM3, dmWaterStockM3, dmWaterConsumptionM3, windSpeedMps, windDirectionDeg, waterLevelM, waterFlowM3s, netHeadM, specificFuelConsumption, heatRateKjKwh, trips, outageHours, lostEnergyMWh, monthlyTargetMWh, targetAchievementPct, lastUpdated, dataAgeMinutes]
+          properties:
+            auxiliaryPowerMW: { type: number }
+            auxiliaryConsumptionMWh: { type: number }
+            gridImportMWh: { type: number }
+            fuelCoverHours: { type: number }
+            fuelConsumption: { type: number }
+            fuelStockM3: { type: number }
+            dmWaterStockM3: { type: number }
+            dmWaterConsumptionM3: { type: number }
+            windSpeedMps: { type: number }
+            windDirectionDeg: { type: number }
+            waterLevelM: { type: number }
+            waterFlowM3s: { type: number }
+            netHeadM: { type: number }
+            specificFuelConsumption: { type: number }
+            heatRateKjKwh: { type: number }
+            trips: { type: integer }
+            outageHours: { type: number }
+            lostEnergyMWh: { type: number }
+            monthlyTargetMWh: { type: number }
+            targetAchievementPct: { type: number }
+            lastUpdated: { type: string, format: date-time }
+            dataAgeMinutes: { type: number }
+        metricGroups:
+          type: array
+          items: { $ref: "#/components/schemas/MetricGroup" }
+        units:
+          type: array
+          items: { $ref: "#/components/schemas/UnitTelemetry" }
+        dailyTrend:
+          type: array
+          items: { $ref: "#/components/schemas/DailyTrendPoint" }
+        hourlyTrend:
+          type: array
+          items: { $ref: "#/components/schemas/PowerTrendPoint" }
+        unitPowerTrend:
+          type: array
+          items: { $ref: "#/components/schemas/UnitPowerTrendPoint" }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/PlantEvent" }
+

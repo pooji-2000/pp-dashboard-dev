@@ -1,0 +1,28 @@
+kind = "data-app"
+previewPath = "/"
+title = "LTL Power Plant Dashboard"
+description = "An executive operations dashboard for LTL Holdings Ltd. to monitor nine power generation sites across Sri Lanka, Nepal, and Bangladesh, review live-style plant telemetry, and analyze historical generation and performance."
+version = "1.0.0"
+id = "artifacts/power-plant-dashboard"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18587
+
+[services.development]
+run = "pnpm --filter @workspace/power-plant-dashboard run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/power-plant-dashboard", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/power-plant-dashboard/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18587"
+BASE_PATH = "/"
